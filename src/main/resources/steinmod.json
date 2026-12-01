@@ -5,6 +5,6 @@
   "author": "X4vieer",
   "description": "Hold Shift and drag across an inventory or a chest to transfer stack after stack.",
   "entry": "dev.xavier.stein.mouse.SteinMouse",
-  "loader": "0.1.16",
+  "loader": "0.2.0",
   "source": "https://github.com/Stein-Project/mouse/releases/latest/download/steinmods.json"
 }
