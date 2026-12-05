@@ -12,6 +12,12 @@ import dev.xavier.stein.loader.api.Inventory;
 import dev.xavier.stein.loader.api.Keys;
 import dev.xavier.stein.loader.api.ModContext;
 import dev.xavier.stein.loader.api.SteinMod;
+import dev.xavier.stein.loader.api.event.ClientTick;
+import dev.xavier.stein.loader.api.event.Events;
+import dev.xavier.stein.loader.api.event.GameStarted;
+import dev.xavier.stein.loader.api.event.ScreenDraw;
+import dev.xavier.stein.loader.api.event.ScreenMouse;
+import dev.xavier.stein.loader.api.helpers.ClickQueue;
 
 import java.util.BitSet;
 
@@ -28,11 +34,11 @@ import java.util.BitSet;
  * one per slot), so that stays with the game: two gestures fighting over the same drag would only
  * give unpredictable results.
  *
- * <p>Every transfer is a normal click ({@link Inventory#clickLater}, the same path as a real
- * click), so the server sees exactly what it would see if the player clicked: no invented packets.
- * The clicks go out one per tick through the Loader's queue, and the queue belongs to the window
- * the click was asked for: if another window opens, what is left is dropped, so a chest slot never
- * lands in another window.
+ * <p>Every transfer is a normal click ({@link ClickQueue#add}, the same path as a real click), so
+ * the server sees exactly what it would see if the player clicked: no invented packets. The clicks
+ * go out one per tick through the Loader's queue, and the queue belongs to the window the click was
+ * asked for: if another window opens, what is left is dropped, so a chest slot never lands in
+ * another window.
  */
 public final class SteinMouse implements SteinMod {
 
@@ -56,39 +62,40 @@ public final class SteinMouse implements SteinMod {
     /** This mod has clicks in the Loader's queue (so only our own queue is ever dropped). */
     private boolean queued;
 
-    @Override
-    public void afterStartGame() {
-        ctx.log().info("started (shift and drag)");
+    /** Registers the mod's listeners. */
+    public SteinMouse() {
+        Events.on(GameStarted.class, e -> ctx.log().info("started (shift and drag)"));
+        Events.on(ClientTick.End.class, e -> tick());
+        Events.on(ScreenMouse.Pre.class, e -> mouse(e.button(), e.down()));
+        Events.on(ScreenDraw.Post.class, e -> drawn());
     }
 
-    @Override
-    public void onTickEnd() {
+    /** End of every tick: drops this mod's queue when its screen closed. */
+    private void tick() {
         if (!queued) {
             return;
         }
-        if (Inventory.pendingClicks(MOD) == 0) {
+        if (ClickQueue.pending(MOD) == 0) {
             queued = false;
         } else if (!Inventory.isScreenOpen()) {
             // The screen closed: its slots no longer apply. Closing the player's own inventory does
             // not change the window (it stays 0), so the Loader's queue would not drop them by
             // itself.
-            Inventory.clearPending(MOD);
+            ClickQueue.clear(MOD);
             queued = false;
         }
     }
 
-    @Override
-    public boolean onGuiMouseInput(Object screen) {
+    /** A mouse event in a screen; the click itself still belongs to the game. */
+    private void mouse(int button, boolean down) {
         if (!Inventory.isScreenOpen()) {
             held = -1;
-            return false;
+            return;
         }
-        int button = Keys.mouseButton();
         if (button >= 0) {
-            held = Keys.mousePressed() ? button : -1;
+            held = down ? button : -1;
             done.clear();
         }
-        return false; // the click itself still belongs to the game
     }
 
     /**
@@ -97,8 +104,7 @@ public final class SteinMouse implements SteinMod {
      * event would give the previous frame's slot, and resting the cursor on a slot would not
      * transfer it until the next movement.
      */
-    @Override
-    public void afterDrawScreen(Object screen, int mouseX, int mouseY, float partialTicks) {
+    private void drawn() {
         if (held == 0
                 && Keys.isMouseDown(0)
                 && Keys.isShiftDown()
@@ -120,9 +126,9 @@ public final class SteinMouse implements SteinMod {
             return;
         }
         done.set(slot);
-        if (Inventory.pendingClicks(MOD) < MAX_PENDING) {
+        if (ClickQueue.pending(MOD) < MAX_PENDING) {
             // The same as a shift-click.
-            Inventory.clickLater(MOD, slot, 0, Inventory.QUICK_MOVE);
+            ClickQueue.add(MOD, slot, 0, Inventory.QUICK_MOVE);
             queued = true;
         }
     }
